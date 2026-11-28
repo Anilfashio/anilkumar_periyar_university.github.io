@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GitHub File Uploader</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#1c2230;--mute:#5d6576;--line:#d8dce3;--acc:#1f6feb;--ok:#1a7f37;--err:#cf222e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:640px;margin:32px auto;padding:0 16px}
+h1{font-size:28px;margin:0 0 4px}
+p.sub{color:var(--mute);margin:0 0 20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px;margin-bottom:16px}
+h2{font-size:17px;margin:0 0 12px}
+label{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}
+label small{font-weight:400;color:var(--mute)}
+input,select{width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
+input:focus,select:focus{outline:2px solid var(--acc);outline-offset:1px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:560px){.row{grid-template-columns:1fr}}
+.check{display:flex;gap:8px;align-items:center;font-weight:400;margin-top:10px}
+.check input{width:auto}
+button{font:inherit;font-weight:600;padding:11px 18px;border-radius:8px;border:1px solid var(--acc);background:var(--acc);color:#fff;cursor:pointer;min-height:44px}
+button.ghost{background:#fff;color:var(--acc)}
+button:disabled{opacity:.5;cursor:default}
+.btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.drop{border:2px dashed var(--line);border-radius:10px;padding:22px;text-align:center;color:var(--mute);margin-top:6px;cursor:pointer}
+.drop.over{border-color:var(--acc);background:#eef4ff}
+ul#list{list-style:none;padding:0;margin:10px 0 0}
+ul#list li{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
+ul#list li span:last-child{color:var(--mute);white-space:nowrap}
+#log{font:13px/1.5 ui-monospace,Consolas,monospace;background:#0d1117;color:#e6edf3;border-radius:8px;padding:12px;min-height:60px;max-height:260px;overflow:auto;white-space:pre-wrap}
+.ok{color:#56d364}.err{color:#ff7b72}
+.note{font-size:13px;color:var(--mute);margin-top:8px}
+a{color:var(--acc)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Upload to GitHub</h1>
+  <p class="sub">Choose a repository, name the file, pick files, and they're committed directly.</p>
+
+  <section class="card">
+    <h2>1. Access</h2>
+    <label for="token">GitHub personal access token</label>
+    <input id="token" type="password" placeholder="github_pat_… or ghp_…" autocomplete="off">
+    <label class="check"><input type="checkbox" id="remember"> Remember token in this browser</label>
+    <p class="note">Create one at <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com/settings/personal-access-tokens</a> → Fine-grained → select your repositories → Repository permissions → <b>Contents: Read and write</b>.</p>
+    <div class="btns"><button class="ghost" id="loadRepos">Connect &amp; load my repositories</button></div>
+  </section>
+
+  <section class="card">
+    <h2>2. Destination</h2>
+    <label for="repo">Repository name <small>(owner/repo)</small></label>
+    <input id="repo" list="repoList" placeholder="e.g. anilkumar/research-data">
+    <datalist id="repoList"></datalist>
+    <div class="row">
+      <div>
+        <label for="branch">Branch</label>
+        <input id="branch" value="main">
+      </div>
+      <div>
+        <label for="folder">Folder <small>(optional)</small></label>
+        <input id="folder" placeholder="e.g. papers/2026">
+      </div>
+    </div>
+    <label for="fname">File name <small>(optional; used when uploading one file)</small></label>
+    <input id="fname" placeholder="Leave blank to keep the original name">
+    <label for="msg">Commit message</label>
+    <input id="msg" placeholder="Upload via GitHub File Uploader">
+    <label class="check"><input type="checkbox" id="overwrite" checked> Overwrite if a file with the same name exists</label>
+  </section>
+
+  <section class="card">
+    <h2>3. Files</h2>
+    <input id="files" type="file" multiple hidden>
+    <input id="dir" type="file" webkitdirectory directory multiple hidden>
+    <div class="drop" id="drop">Click to choose files, or drag and drop files <b>or whole folders</b> here</div>
+    <div class="btns"><button class="ghost" id="pickDir">Choose a folder (keeps all subfolders)</button></div>
+    <ul id="list"></ul>
+    <div class="btns">
+      <button id="upload" disabled>Upload to GitHub</button>
+      <button class="ghost" id="clear">Clear</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Status</h2>
+    <div id="log">Ready.</div>
+  </section>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const API = 'https://api.github.com';
+let picked = [];
+
+const store = {
+  get(k){ try{ return localStorage.getItem(k) }catch(e){ return null } },
+  set(k,v){ try{ localStorage.setItem(k,v) }catch(e){} },
+  del(k){ try{ localStorage.removeItem(k) }catch(e){} }
+};
+
+// restore saved settings (token only if user opted in)
+const savedTok = store.get('ghu_token');
+if (savedTok){ $('token').value = savedTok; $('remember').checked = true; }
+['repo','branch','folder'].forEach(k => { const v = store.get('ghu_'+k); if (v) $(k).value = v; });
+
+function log(text, cls){
+  const line = document.createElement('div');
+  if (cls) line.className = cls;
+  line.textContent = text;
+  if ($('log').textContent === 'Ready.') $('log').textContent = '';
+  $('log').appendChild(line);
+  $('log').scrollTop = $('log').scrollHeight;
+}
+
+// remove spaces, line breaks and invisible characters picked up while copying
+function cleanToken(){
+  const t = $('token').value.replace(/[^\x21-\x7E]/g, '');
+  if (t !== $('token').value) $('token').value = t;
+  return t;
+}
+
+async function diagnose(){
+  log('— Checking why the connection failed —');
+  let inFrame = false; try { inFrame = window.top !== window.self; } catch(e) { inFrame = true; }
+  if (inFrame || /claude\.ai|claudeusercontent/.test(location.href)) {
+    log('CAUSE: this page is open inside a preview (Claude chat or another site). Download the file and open it from your Downloads folder in Chrome or Edge.', 'err');
+    return;
+  }
+  if (!/^github_pat_|^ghp_/.test(cleanToken())) {
+    log('WARNING: the token should start with "github_pat_" or "ghp_". Copy it again from GitHub.', 'err');
+  }
+  try {
+    const r = await fetch(API + '/zen');
+    if (r.ok || r.status === 403) {
+      log('GitHub is reachable from this computer, so the network is fine. The token was likely copied wrongly; paste it again or regenerate it.', 'err');
+    } else {
+      log('GitHub answered with status ' + r.status + '. Try again in a minute.', 'err');
+    }
+  } catch (e) {
+    log('CAUSE: this browser cannot reach api.github.com at all. Usually a college/office Wi-Fi firewall, an antivirus "web shield", or an ad-blocker. Try your mobile hotspot, or pause the antivirus/ad-blocker, then retry.', 'err');
+  }
+}
+
+function headers(){
+  return {
+    'Authorization': 'Bearer ' + cleanToken(),
+    'Accept': 'application/vnd.github+json',
+    'X-GitHub-Api-Version': '2022-11-28'
+  };
+}
+
+function saveSettings(){
+  if ($('remember').checked) store.set('ghu_token', $('token').value.trim());
+  else store.del('ghu_token');
+  ['repo','branch','folder'].forEach(k => store.set('ghu_'+k, $(k).value.trim()));
+}
+
+$('remember').addEventListener('change', saveSettings);
+
+$('loadRepos').addEventListener('click', async () => {
+  if (!$('token').value.trim()) { log('Enter your token first.', 'err'); return; }
+  log('Connecting to GitHub…');
+  try {
+    const me = await fetch(API + '/user', {headers: headers()});
+    if (!me.ok) throw new Error('Token rejected (' + me.status + ')');
+    const user = await me.json();
+    log('Signed in as ' + user.login, 'ok');
+    const r = await fetch(API + '/user/repos?per_page=100&sort=updated', {headers: headers()});
+    const repos = r.ok ? await r.json() : [];
+    const dl = $('repoList'); dl.innerHTML = '';
+    repos.forEach(x => { const o = document.createElement('option'); o.value = x.full_name; o.label = x.private ? 'private' : 'public'; dl.appendChild(o); });
+    log(repos.length + ' repositories found. Start typing in "Repository name" to pick one.', 'ok');
+    if (!$('repo').value && repos[0]) $('repo').value = repos[0].full_name;
+    saveSettings();
+  } catch (e) { log('Error: ' + e.message, 'err'); if (e instanceof TypeError) await diagnose(); }
+});
+
+function fmtSize(b){ return b < 1024 ? b + ' B' : b < 1048576 ? (b/1024).toFixed(1) + ' KB' : (b/1048576).toFixed(1) + ' MB'; }
+
+function render(){
+  $('list').innerHTML = '';
+  picked.forEach(it => {
+    const li = document.createElement('li');
+    const a = document.createElement('span'); a.textContent = it.path;
+    const b = document.createElement('span'); b.textContent = fmtSize(it.file.size);
+    li.append(a, b); $('list').appendChild(li);
+  });
+  $('upload').disabled = picked.length === 0;
+}
+
+const SKIP = /(^|\/)(\.DS_Store|Thumbs\.db|desktop\.ini|~\$[^/]*)$/i;
+function addItems(items){
+  items = items.filter(it => !SKIP.test(it.path));
+  picked = picked.concat(items); render();
+}
+function addFiles(list){
+  addItems(Array.from(list).map(f => ({file: f, path: f.webkitRelativePath || f.name})));
+}
+
+// read a dropped folder recursively, keeping its relative paths
+function readEntry(entry, prefix){
+  return new Promise(resolve => {
+    if (entry.isFile) {
+      entry.file(f => resolve([{file: f, path: prefix + f.name}]), () => resolve([]));
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader(); let all = [];
+      const next = () => reader.readEntries(async batch => {
+        if (!batch.length) {
+          const nested = await Promise.all(all.map(e => readEntry(e, prefix + entry.name + '/')));
+          resolve(nested.flat());
+        } else { all = all.concat(batch); next(); }
+      }, () => resolve([]));
+      next();
+    } else resolve([]);
+  });
+}
+
+$('drop').addEventListener('click', () => $('files').click());
+$('pickDir').addEventListener('click', () => $('dir').click());
+$('files').addEventListener('change', e => { addFiles(e.target.files); e.target.value=''; });
+$('dir').addEventListener('change', e => { addFiles(e.target.files); log(e.target.files.length + ' files added from folder.'); e.target.value=''; });
+$('drop').addEventListener('dragover', e => { e.preventDefault(); $('drop').classList.add('over'); });
+$('drop').addEventListener('dragleave', () => $('drop').classList.remove('over'));
+$('drop').addEventListener('drop', async e => {
+  e.preventDefault(); $('drop').classList.remove('over');
+  const entries = Array.from(e.dataTransfer.items || []).map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  if (entries.length) {
+    const lists = await Promise.all(entries.map(en => readEntry(en, '')));
+    addItems(lists.flat());
+  } else addFiles(e.dataTransfer.files);
+});
+$('clear').addEventListener('click', () => { picked = []; render(); });
+
+function toBase64(file){
+  return new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onload = () => res(String(fr.result).split(',')[1] || '');
+    fr.onerror = () => rej(fr.error);
+    fr.readAsDataURL(file);
+  });
+}
+
+function encPath(p){ return p.split('/').filter(Boolean).map(encodeURIComponent).join('/'); }
+
+async function uploadOne(file, repo, branch, path, message){
+  const url = API + '/repos/' + repo + '/contents/' + encPath(path);
+  let sha;
+  const chk = await fetch(url + '?ref=' + encodeURIComponent(branch), {headers: headers()});
+  if (chk.ok) {
+    if (!$('overwrite').checked) throw new Error('already exists (overwrite is off)');
+    sha = (await chk.json()).sha;
+  } else if (chk.status !== 404) {
+    throw new Error('cannot access repository (' + chk.status + ')');
+  }
+  const content = await toBase64(file);
+  const body = {message, content, branch};
+  if (sha) body.sha = sha;
+  const put = await fetch(url, {method:'PUT', headers: headers(), body: JSON.stringify(body)});
+  const data = await put.json().catch(() => ({}));
+  if (!put.ok) throw new Error((data.message || 'upload failed') + ' (' + put.status + ')');
+  return {updated: !!sha, link: data.content && data.content.html_url};
+}
+
+$('upload').addEventListener('click', async () => {
+  const repo = $('repo').value.trim().replace(/^https?:\/\/github\.com\//,'').replace(/\.git$/,'').replace(/\/$/,'');
+  const branch = $('branch').value.trim() || 'main';
+  const folder = $('folder').value.trim().replace(/^\/+|\/+$/g,'');
+  const custom = $('fname').value.trim();
+  if (!$('token').value.trim()) { log('Enter your token first.', 'err'); return; }
+  if (!/^[^/\s]+\/[^/\s]+$/.test(repo)) { log('Repository must look like owner/repo.', 'err'); return; }
+  if (custom && picked.length > 1) log('Note: custom file name ignored because several files are selected.');
+  saveSettings();
+  $('upload').disabled = true;
+  let ok = 0;
+  for (const it of picked) {
+    const f = it.file;
+    const name = (custom && picked.length === 1) ? it.path.replace(/[^/]*$/, custom) : it.path;
+    const path = folder ? folder + '/' + name : name;
+    if (f.size > 100 * 1048576) { log('✗ ' + name + ': larger than GitHub\'s 100 MB limit', 'err'); continue; }
+    log('Uploading ' + path + ' …');
+    try {
+      const msg = $('msg').value.trim() || ('Upload ' + name);
+      const r = await uploadOne(f, repo, branch, path, msg);
+      ok++;
+      log('✓ ' + path + (r.updated ? ' (updated)' : ' (created)') + (r.link ? '  ' + r.link : ''), 'ok');
+    } catch (e) {
+      log('✗ ' + path + ': ' + e.message, 'err');
+      if (e instanceof TypeError) { await diagnose(); break; }
+    }
+  }
+  log('Done: ' + ok + ' of ' + picked.length + ' uploaded.', ok === picked.length ? 'ok' : 'err');
+  if (ok === picked.length) { picked = []; render(); } else { $('upload').disabled = false; }
+});
+}
+</script>
+</body>
+</html>

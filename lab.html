@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab and Projects · Dr. R. Anil Kumar</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="top">
+  <nav class="nav" aria-label="Main">
+    <a class="brand" href="index.html">Dr. R. Anil <span>Kumar</span></a>
+    <a class="l" href="index.html">Home</a>
+    <a class="l" href="research.html">Research</a>
+    <a class="l" href="teaching.html">Teaching</a>
+    <a class="l" href="lab.html" aria-current="page">Lab &amp; Projects</a>
+    <a class="l" href="journal/index.html">Journal</a>
+  </nav>
+</header>
+
+<section class="band hero">
+  <div class="wrap" style="display:block">
+    <div class="role">Lab and projects</div>
+    <h1>Work from the lab, the studio and the field</h1>
+    <p>Dyed samples, composites, heritage documentation, student projects and educational tours from the Department of Textiles and Apparel Design.</p>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <div class="filters" id="filters" role="group" aria-label="Filter projects"></div>
+    <div class="gallery" id="gallery"></div>
+    <p class="note" style="margin-top:20px">Coloured tiles show where photos go. Put your photos in the <b>images</b> folder with the file names listed in this page's code, and they'll appear automatically.</p>
+  </div>
+</section>
+
+<footer class="band">
+  <div class="wrap">
+    <span>© 2026 Dr. R. Anil Kumar · Periyar University, Salem</span>
+    <a href="index.html#contact">Contact</a>
+  </div>
+</footer>
+
+<script>
+{
+  /* HOW TO ADD A PROJECT: copy one line, change the text, and put the photo
+     in the images folder with the same file name. Category must be one of:
+     Heritage, Dyeing, Materials, Students, Tours */
+  const projects = [
+    {img:'images/crp-gangaikondacholapuram.jpg', title:'Photogrammetry at Gangaikondacholapuram', text:'3D recording of Chola temple sculpture', cat:'Heritage', c:'#2f5fa8'},
+    {img:'images/cyanotype-print.jpg', title:'Ferroprussiate (cyanotype) textile print', text:'Sculpture translated onto cloth', cat:'Heritage', c:'#1f4f9a'},
+    {img:'images/black-dye-samples.jpg', title:'Black dye classes on cotton knit', text:'Direct, reactive, sulphur and vat samples', cat:'Dyeing', c:'#20232f'},
+    {img:'images/ozone-pretreatment.jpg', title:'Ozone pretreatment trials', text:'Cotton, viscose and silk fabrics', cat:'Dyeing', c:'#3d5a80'},
+    {img:'images/natural-dyeing.jpg', title:'Fermentation and natural dyeing', text:'Plant-based colour on fibre', cat:'Dyeing', c:'#7a8f3a'},
+    {img:'images/esm-composite.jpg', title:'Eggshell membrane composite', text:'Cotton, ESM and potato starch', cat:'Materials', c:'#a07a4a'},
+    {img:'images/3d-garment-render.jpg', title:'3D virtual garment renders', text:'Pose design and positioning', cat:'Students', c:'#5b3f8c'},
+    {img:'images/gte-visit.jpg', title:'Garment Technology Expo visit', text:'Students at GTE, Bengaluru', cat:'Tours', c:'#1f2d6b'},
+    {img:'images/ramanagara-cocoon-market.jpg', title:'Ramanagara silk cocoon market', text:'Learning the silk value chain', cat:'Tours', c:'#b8860b'}
+  ];
+
+  const esc = s => String(s).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  const cats = ['All', ...new Set(projects.map(p => p.cat))];
+  let current = 'All';
+
+  function draw(){
+    const g = document.getElementById('gallery');
+    g.innerHTML = projects.filter(p => current === 'All' || p.cat === current).map(p => `
+      <figure class="g">
+        <div class="ph" style="--c:${esc(p.c)}">${esc(p.title)}</div>
+        <figcaption><b>${esc(p.title)}</b><span>${esc(p.text)}</span></figcaption>
+      </figure>`).join('');
+    // swap in real photos where they exist
+    g.querySelectorAll('.g').forEach((fig, i) => {
+      const p = projects.filter(p => current === 'All' || p.cat === current)[i];
+      const im = new Image();
+      im.alt = p.title; im.loading = 'lazy';
+      im.onload = () => fig.querySelector('.ph').replaceWith(im);
+      im.src = p.img;
+    });
+    document.querySelectorAll('#filters button').forEach(b => b.setAttribute('aria-pressed', b.dataset.cat === current));
+  }
+
+  document.getElementById('filters').innerHTML = cats.map(c => `<button type="button" data-cat="${esc(c)}">${esc(c)}</button>`).join('');
+  document.getElementById('filters').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    current = b.dataset.cat; draw();
+  });
+  draw();
+}
+</script>
+</body>
+</html>
